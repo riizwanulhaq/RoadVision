@@ -4,7 +4,7 @@ RoadVision turns a traffic or parking camera into records for day-to-day monitor
 
 ![RoadVision tracking vehicles and estimating calibrated speeds](results/speed_demo.gif)
 
-*Highway run with YOLOv8n, BoT-SORT tracking, and calibrated speed labels. The blue polygon marks the road area used for speed estimation.*
+*Highway run with YOLOv8n, BoT-SORT tracking, and calibrated speed labels. The outlined road area is used for speed estimation.*
 
 ## Highlights
 
