@@ -51,7 +51,7 @@
         <span class="nav-label">Signs</span>
       </button>
     </nav>
-    <div class="sidebar-foot">YOLOv8 / YOLO11 / RT-DETR<br>BoT-SORT &middot; PaddleOCR</div>
+    <div class="sidebar-foot">YOLOv8 / YOLO11 / RT-DETR<br>BoT-SORT / ByteTrack &middot; OCR</div>
   </aside>
   <div id="nav-backdrop" aria-hidden="true"></div>
 
@@ -135,8 +135,47 @@
 
     <section id="view-traffic" class="view">
       <h1>Traffic</h1>
+      <div class="panel live-panel">
+        <div class="panel-heading">
+          <div>
+            <h2>Live monitor</h2>
+            <p class="muted">Annotated tracking with vehicle counts, calibrated speeds, processing rate, and latency.</p>
+          </div>
+          <span class="badge" id="live-state">Stopped</span>
+        </div>
+        <div class="live-controls">
+          <label>Source
+            <select id="live-source">
+              <option value="sample-dense">Bundled highway clip</option>
+              <option value="sample-parking">Bundled parking clip</option>
+              <option value="camera">Server camera index</option>
+              <option value="stream">RTSP / HTTP stream</option>
+            </select>
+          </label>
+          <label id="live-source-value-wrap" hidden>Camera index or stream URL
+            <input id="live-source-value" type="text" placeholder="0 or rtsp://…">
+          </label>
+          <label>Tracker
+            <select id="live-tracker">
+              <option value="botsort">BoT-SORT</option>
+              <option value="bytetrack">ByteTrack</option>
+            </select>
+          </label>
+          <label>Speed limit (km/h)
+            <input id="live-speed-limit" type="number" min="1" max="200" value="80">
+          </label>
+          <button type="button" class="btn" id="live-start">Start monitor</button>
+          <button type="button" class="btn btn-ghost" id="live-stop" disabled>Stop</button>
+        </div>
+        <div class="live-stage">
+          <img id="live-stream" alt="Live annotated traffic stream" hidden>
+          <div id="live-empty" class="live-empty">Start the monitor to see the annotated stream here.</div>
+        </div>
+        <div id="live-stats" class="result-grid"></div>
+        <div id="live-speed-table"></div>
+      </div>
       <details class="panel test-panel" open>
-        <summary>Test it yourself — your own traffic video or photo</summary>
+        <summary>Test it yourself — traffic video, speed, and calibration</summary>
         <div class="test-body" data-test-panel="traffic" data-endpoint-image="/api/test/traffic-image" data-endpoint-video="/api/test/traffic-video" data-accept="image/*,video/mp4,video/*">
           <div class="test-controls">
             <input type="file" class="test-file" accept="image/*,video/mp4,video/*">
@@ -147,7 +186,41 @@
             <video class="test-video" autoplay playsinline muted></video>
             <button type="button" class="btn test-capture">Capture photo</button>
           </div>
-          <p class="muted test-note">Upload an MP4 clip and vehicles are tracked with BoT-SORT and counted across the counting line (up to 300 frames per upload, so a short clip works best). Upload or capture a photo instead and you get the detections by class. Camera use needs the browser's camera permission.</p>
+          <div class="calibration-box">
+            <div class="panel-heading">
+              <div>
+                <h3>Road calibration</h3>
+                <p class="muted">For a video, click four road points in order: near-left, near-right, far-right, far-left. Enter the real width and length of that road patch. The bundled highway calibration is used until you select your own points.</p>
+              </div>
+              <button type="button" class="btn btn-ghost" id="calibration-clear">Clear points</button>
+            </div>
+            <div class="calibration-stage" id="calibration-stage">
+              <video id="calibration-video" muted playsinline preload="metadata"></video>
+              <canvas id="calibration-canvas"></canvas>
+              <div class="calibration-empty" id="calibration-empty">Choose a traffic video to calibrate its road area.</div>
+            </div>
+            <div class="live-controls calibration-controls">
+              <label>Road width (m)<input id="road-width" type="number" min="1" step="0.1" value="14"></label>
+              <label>Road length (m)<input id="road-length" type="number" min="1" step="0.1" value="55"></label>
+              <label>Speed limit (km/h)<input id="speed-limit" type="number" min="1" max="200" value="80"></label>
+              <label>Tracker
+                <select id="traffic-tracker">
+                  <option value="botsort">BoT-SORT</option>
+                  <option value="bytetrack">ByteTrack</option>
+                </select>
+              </label>
+              <label>Image size
+                <select id="traffic-imgsz">
+                  <option value="416">416 — faster</option>
+                  <option value="640" selected>640 — balanced</option>
+                  <option value="960">960 — detailed</option>
+                  <option value="1280">1280 — low-resolution detail</option>
+                </select>
+              </label>
+              <span class="badge" id="calibration-state">Bundled calibration</span>
+            </div>
+          </div>
+          <p class="muted test-note">Upload an MP4 clip and vehicles are tracked, counted, and assigned calibrated speed estimates (up to 300 frames per upload). Upload or capture a photo instead for detections by class.</p>
           <div class="test-status" hidden><span class="spinner"></span> Processing — video tracking can take a little while…</div>
           <div class="test-result"></div>
         </div>
@@ -165,6 +238,7 @@
           </select>
         </label>
         <a class="btn" href="/api/export/counts.csv">Export counts CSV</a>
+        <a class="btn btn-ghost" href="/api/export/speed.csv">Export speeds CSV</a>
       </div>
       <div class="panel">
         <h2>Counts by class and direction</h2>

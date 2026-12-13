@@ -34,6 +34,12 @@ class Config:
     stop_line: list = field(default_factory=list)
     lanes: dict = field(default_factory=dict)
     sign_weights: str = ""
+    speed_limit_kmh: float = 60.0
+    speed_window_seconds: float = 1.2
+    speed_min_observations: int = 4
+    max_plausible_speed_kmh: float = 220.0
+    detector_weights: str = ""
+    device: str = "auto"
 
     @classmethod
     def load(cls, path):

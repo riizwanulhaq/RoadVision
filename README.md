@@ -1,171 +1,329 @@
 # RoadVision — Parking and Traffic Monitoring System
 
-RoadVision processes a traffic or parking camera feed and turns it into records an operator can use: which parking slots are free, how many vehicles passed and in which direction, what number plates were read, which events need attention, and how traffic is likely to move in the next half hour. It also covers the intersection itself — signal state, queue lengths, red-light violations and traffic sign recognition.
+RoadVision turns a traffic or parking camera into records that are actually useful: which slots are free, how many vehicles passed, how fast they were moving, which plates were read, and where something needs attention. It also covers the intersection around the camera — signal state, queues, red-light violations, and traffic-sign recognition.
 
-## What it does
+The project is built around one idea: every number shown in the dashboard should be traceable to a real model run, a calibration, or a stored observation. Where a module has not been measured against ground truth, the README says so instead of dressing the result up.
 
-**Parking**
-- Slot occupancy from polygons defined in the config file for the camera view
-- Entry and exit sessions per vehicle, with duration and overstay flagging
-- Utilisation view in the dashboard
+![RoadVision tracking vehicles and estimating calibrated speeds](results/speed_demo.gif)
 
-**Traffic**
-- Vehicle detection with three interchangeable backends — YOLOv8, YOLO11 and RT-DETR — behind one interface
-- BoT-SORT tracking, then line-crossing counting by class (car, motorcycle, bus, truck) and direction
-- Homography-based speed estimation when ground-plane calibration points are provided
-- Congestion level from vehicles in view
+*Demo run on the bundled highway clip: YOLOv8n at image size 640 with BoT-SORT. The blue polygon is the calibrated road patch used for speed estimation. Vehicles outside that patch are detected and counted, but they are not assigned a speed from extrapolated geometry.*
 
-**Plates and events**
-- Plate crops are perspective-corrected and read with PaddleOCR; reads are combined by multi-frame voting per tracked vehicle, and low-confidence results are stored marked as uncertain
-- Events from trajectories: wrong-way driving, vehicles stopped in a no-parking zone, congestion build-up
+## Highlights
 
-**Intersection**
-- Signal state (red / yellow / green) from colour analysis of the signal crop, with temporal smoothing so a single frame cannot flip the state
-- Red-light violation events when a tracked vehicle crosses the stop line on red, with the plate read attached where available
-- Queue length per approach, and a recommended green split for the next cycle
+- **Live traffic monitor** for the bundled clips, a server camera, or an RTSP/HTTP stream, with annotated video, counts, speed estimates, processing FPS, and frame latency.
+- **Calibrated speed estimation** using a four-point road-plane homography, ground-contact points, time-window smoothing, overspeed flags, per-track summaries, and CSV export.
+- **Visual calibration** in the dashboard: choose a video, click the four corners of a known road rectangle, and enter its real width and length.
+- **Parking monitoring** with slot polygons, occupancy, entry/exit sessions, duration, and overstay handling.
+- **Traffic counting** by vehicle class and direction using BoT-SORT or ByteTrack.
+- **Number-plate OCR** with perspective correction, multi-frame voting, confidence, and an explicit uncertain state for weak reads.
+- **Event detection** for congestion, wrong-way movement, stopped vehicles in restricted areas, overspeed, and red-light violations.
+- **Intersection tools** for signal-state recognition, queue measurement, and green-time recommendations. RoadVision recommends timings; it does not control real signals.
+- **Traffic-sign recognition** across the 43 GTSRB classes, with top-three predictions and a searchable inventory.
+- **Flow forecasting** with an LSTM reported against a persistence baseline.
+- **Detector experimentation** across YOLOv8, YOLO11, and RT-DETR, plus training, held-out evaluation, ONNX export, and runtime benchmarking scripts.
+- **Upload and camera testing** for parking, traffic, plates, signals, and signs directly from the dashboard.
 
-RoadVision recommends signal timings only. It does not control real traffic signals.
+## How it works
 
-**Traffic signs**
-- A CNN classifier over the 43 GTSRB sign classes (speed limits, dangerous curves, stop, yield, pedestrian crossing and the rest), applied to sign crops proposed by red-rim segmentation
-- Recognised signs are logged to an inventory in the dashboard, with low-confidence reads marked uncertain
+```mermaid
+flowchart LR
+    A[Video file / camera / RTSP stream] --> B[Vehicle detector]
+    B --> C[BoT-SORT or ByteTrack]
+    C --> D[Counting line]
+    C --> E[Road-plane calibration]
+    E --> F[Speed + overspeed events]
+    C --> G[Parking slots]
+    C --> H[Events and queues]
+    A --> I[Plate OCR]
+    A --> J[Signal and sign recognition]
+    D --> K[(SQLite records)]
+    F --> K
+    G --> K
+    H --> K
+    I --> K
+    J --> K
+    K --> L[FastAPI dashboard and API]
+```
 
-**Forecasting**
-- An LSTM trained on recorded flow counts predicts the flow 15–30 minutes ahead, reported against a persistence baseline
+### Speed estimation
 
-## Dashboard
+Speed is not calculated from a fixed pixels-per-metre value. A vehicle near the camera and a vehicle farther away do not move through the image at the same pixel rate, so RoadVision first maps the bottom centre of each tracked box onto the road plane:
 
-The FastAPI dashboard has separate views for Overview, Parking, Traffic, Plates, Events, Forecast, Intersection and Signs, each with its own icon in the sidebar. The sidebar collapses to an icon rail on desktop and slides in as an off-canvas drawer on a phone, from the menu button in the top bar. The overview shows free slots, vehicles counted, congestion level and events as stat cards with animated counters, with the latest annotated frame and the slot map on the same page. Slots are colour-coded (green free, red occupied), traffic and forecast charts show recorded and predicted flow, and the plate and sign views support instant search. Counts, plates, events and signs export to CSV. Views animate in on switching, cards lift on hover, and the overview stats update live over a WebSocket (with the 5-second polling refresh kept as fallback). The layout is responsive and works on a phone as well as a desktop. HTML, CSS and JavaScript are kept in separate files under `templates/` and `static/`.
+1. Select four points forming a rectangle on the road.
+2. Enter the rectangle's real width and length in metres.
+3. Convert each vehicle's ground-contact point through the homography.
+4. Estimate speed over a short time window using the median segment speed, which reduces the effect of one loose detection box.
+5. Smooth the displayed value, retain the track mean/maximum, and flag vehicles above the configured limit.
 
-### Test it yourself — per-module test panels
+That makes the calibration visible and replaceable for each camera. It also means the quality of the result depends on the calibration: four careless points will produce confident-looking but unreliable speeds.
 
-Five views carry a **Test it yourself** panel at the top, so the system can be checked on your own inputs instead of only on recorded data. Each panel takes a file upload or a camera capture (the browser asks for camera permission; nothing is sent until you press Analyse), runs the real module in the server, and shows the annotated image and the structured result in the page:
+## Quick start
 
-- **Parking** — upload a parking photo: YOLOv8s detection with boxes drawn on the image and the vehicle count. If the photo matches the configured camera view (the scene the slot polygons were defined for), slot occupancy is evaluated and shown per slot; if it does not, the panel says so plainly and shows detections only.
-- **Traffic** — upload a video (MP4, up to 300 frames per upload) for BoT-SORT tracking and line-crossing counts by class and direction, with the counting line drawn on the last annotated frame; or upload/capture a photo for detections by class.
-- **Plates** — upload or capture a plate photo: the OCR path (PaddleOCR when installed, otherwise EasyOCR) reads it, and the read is shown with its confidence and uncertain flag exactly as the module returns them, then added to the plate list. If no plate-like text is read, the panel says so and nothing is logged.
-- **Signs** — upload or capture a sign photo: the trained GTSRB classifier runs on a detected sign region when one is found, otherwise on the centre crop, and shows the prediction, its confidence and the top 3; the read is added to the sign inventory.
-- **Intersection** — upload or capture a traffic-light photo: the lit lamp is located, the housing crop is classified red / yellow / green, and the result becomes the latest signal state in the view.
+```bash
+git clone https://github.com/riizwanulhaq/RoadVision.git
+cd RoadVision
+python -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+uvicorn parktraffic.app:app --host 127.0.0.1 --port 8000
+```
 
-The test endpoints are `POST /api/test/parking-image`, `/api/test/traffic-image`, `/api/test/traffic-video`, `/api/test/plate-image`, `/api/test/sign-image` and `/api/test/signal-image`. Models load lazily on first use, so the dashboard itself stays fast; the first test on a cold server takes longer while the detector and OCR models load. Plate, sign and signal test results are logged to the same tables the dashboard lists read from, marked as live tests where the schema has a scene field.
+Open <http://127.0.0.1:8000>.
 
-## Results
+Detector weights are downloaded by Ultralytics on first use. The trained sign classifier and a YOLOv8n ONNX export are included in `models/`.
 
-All figures below come from runs in this environment (CPU only) and are stored in `results/`. Detections per frame is a detection-rate measure — how many vehicles the model reports per frame — not an accuracy figure: there is no labelled ground truth for these videos, so no mAP is claimed for any detector.
+To fill the dashboard with genuine outputs from the bundled footage and public test images:
 
-The detector benchmark was run twice. The first round used a 768×432 overhead parking clip and produced very low counts for every model; the diagnosis and the second round, on denser surveillance footage, are described below.
+```bash
+python scripts/seed_demo.py
+```
 
-**Round 2 — dense highway footage** (`data/traffic_dense.mp4`, 1280×720, elevated oblique view; 30 frames disjoint from the tuning frames). The confidence threshold was tuned for YOLOv8s on a separate validation portion of the same video (sweep 0.20–0.45, criterion: total vehicle detections, as no ground truth exists) and frozen at 0.20 for every run in both tables.
+### Docker
 
-| Backend | imgsz | FPS | Detections per frame | Total detections |
-|---|---|---|---|---|
-| YOLOv8n | 640 | 6.95 | 17.33 | 520 |
-| YOLOv8s | 640 | 2.68 | 21.27 | 638 |
-| YOLOv8m | 640 | 1.04 | 20.43 | 613 |
-| YOLO11n | 640 | 5.02 | 17.03 | 511 |
-| YOLO11s | 640 | 3.50 | 20.10 | 603 |
-| YOLO11m | 640 | 1.16 | 21.33 | 640 |
-| RT-DETR-l | 640 | 0.22 | 41.77 | 1253 |
-| YOLOv8n | 1280 | 2.33 | 27.30 | 819 |
-| YOLOv8s | 1280 | 0.81 | 28.53 | 856 |
-| YOLOv8m | 1280 | 0.29 | 28.27 | 848 |
+```bash
+docker compose up --build
+```
 
-RT-DETR-l's count needs a caveat: on a checked frame it produced 41 vehicle boxes with 10 overlapping pairs (IoU > 0.5) on the same vehicles, against 21 boxes and 1 overlapping pair for YOLOv8s — its raw count overstates the number of distinct vehicles. The YOLOv8 family gave the best balance of detection rate and speed in this benchmark, so YOLOv8s is the default backend in the configs; YOLO11 and RT-DETR remain available through the same interface.
+The dashboard is then available at <http://127.0.0.1:8000>, with a health check at `/api/health`.
 
-**Round 2 — the original overhead clip** (same 30 frames as round 1, confidence 0.20, imgsz 640 unless noted): YOLOv8n 10 detections, YOLOv8s 4, YOLOv8m 9, YOLO11n 1, YOLO11s 4, YOLO11m 8, RT-DETR-l 38, YOLOv8s at imgsz 1280: 6. In round 1 (confidence 0.35, imgsz 640) the same frames gave YOLOv8n 5, YOLO11n 0 and RT-DETR-l 33. Every model detects very little on this clip: it is a directly overhead view in which vehicles are present in only a minority of the sampled frames, several sampled frames are empty, and cars seen from directly above are far from the viewpoints the pretrained weights were trained on — YOLO11n labelled the overhead cars "cell phone" and "suitcase" in its raw output, which the vehicle filter then correctly discarded. On the oblique highway footage the same YOLO11n detects 17.0 vehicles per frame, so the round-1 zero was a property of the footage, not a defect in the model or the code.
+## Using the dashboard
 
-A full pipeline run over all 471 frames of the dense footage with YOLOv8s (imgsz 1280, confidence 0.20) and BoT-SORT recorded 11,787 tracked detections and counted 48 line crossings (car 34, motorcycle 10, truck 4). The counting line in that configuration crosses the near carriageway, so all 48 crossings are in the toward-camera direction; the counter's two-direction logic is verified separately in the counting check below. No events fired during the 16-second clip. The earlier run over the original clip (377 frames, YOLOv8n) recorded 47 detections and 3 crossings.
+The sidebar contains Overview, Parking, Traffic, Plates, Events, Forecast, Intersection, and Signs. It collapses to an icon rail on desktop and becomes an off-canvas drawer on a phone.
 
-### Testing on low-resolution video
+### Live monitor
 
-Two presets from the benchmark, both at confidence 0.20:
+In the Traffic view, choose one of the bundled clips, a server camera index, or an RTSP/HTTP stream. Select BoT-SORT or ByteTrack, set the speed limit, and start the monitor. The annotated stream shows track IDs, classes, and speed labels; the panels below it report vehicles in view, line crossings, processing FPS, latency, median speed, fastest estimate, and overspeed tracks.
 
-- **Accuracy first:** YOLOv8s at imgsz 1280 — 28.5 detections per frame on the dense benchmark, 0.81 FPS on this CPU.
-- **Fast:** YOLOv8n at imgsz 1280 — 27.3 detections per frame at 2.33 FPS, close to the s model at roughly three times the speed. YOLOv8n is the practical choice for testing on a low-resolution video when CPU time matters; its detection rate at imgsz 1280 is far above its own imgsz 640 result (17.3 per frame).
+### Test your own video
 
-Raising imgsz is the main lever for low-resolution footage, because vehicles occupy few pixels: on the dense video, moving from 640 to 1280 raised every YOLOv8 variant's detection rate by roughly a third or more. It cannot compensate for viewpoint, though — on the 768×432 overhead clip all models detect very little at any setting, because the vehicles are small *and* seen from directly above.
+Upload an MP4 in the Traffic view. Before analysing it, you can click four road points on the preview frame:
 
-Counting logic, checked against synthetic tracks with known crossings: 7 of 7 counted correctly, by class and direction.
+1. near-left
+2. near-right
+3. far-right
+4. far-left
 
-Parking slot occupancy on a labelled aerial parking image (9 bays labelled by visual inspection, detection at 1280 px): 9 of 9 correct. On an earlier labelling along the bottom row of the same image the score was 0.444 — several vehicles there are cut off by the image edge and were not detected, and the occupancy rule depends on detection.
+Enter the road patch width and length, the speed limit, tracker, and image size. The result includes the annotated final frame, counts by class and direction, a per-vehicle speed table, processing FPS, and the calibration that was used. If you do not select points, the bundled highway calibration is scaled to the upload and the response states that clearly.
 
-Traffic sign classifier, trained on 23,220 GTSRB training images (up to 900 per class, 6 epochs) and evaluated on the full held-out GTSRB test split:
+Parking, plate, signal, and sign views also accept uploads or a browser-camera capture. Plate, sign, and signal test results are added to their dashboard lists.
 
-| Metric | Value |
-|---|---|
-| Test images | 12,630 |
-| Top-1 accuracy | 0.806 |
+## Command-line pipeline
 
-Weakest classes: Pedestrians (0.35), Beware of ice/snow (0.37), Slippery road (0.38), End of no passing (0.38), Speed limit 20 (0.45). Per-class figures are in `results/sign_eval.json`.
+Run the configured pipeline on a video or camera:
 
-Forecasting, on a generated hourly flow series with a two-peak daily pattern (saved as `results/flow_series.csv`, used to validate the module — it is not a measurement on real traffic): LSTM MAE 8.50, RMSE 9.76; persistence baseline MAE 8.46, RMSE 10.47. The LSTM is level with the baseline on MAE and better on RMSE for this series.
+```bash
+python scripts/run_pipeline.py --config configs/eval_dense.yaml
+```
 
-Signal timing, in the built-in junction simulation only (two approaches, 120 s cycle, the busier approach oversaturated under fixed timing): mean delay 258.3 s per vehicle with fixed timing against 25.4 s with the queue-based recommendation, and the fixed-timing run ended with 184 vehicles still queued against none for the adaptive run. These are simulation results, not measurements from a real junction.
+Write an annotated video and the underlying speed observations:
 
-Plate OCR accuracy is not reported: PaddleOCR is not installed in this environment and no labelled plate set is bundled. The OCR interface, text cleaning and voting are covered by unit tests, and the pipeline runs unchanged without it.
+```bash
+python scripts/run_pipeline.py \
+  --config configs/eval_dense.yaml \
+  --output-video results/annotated.mp4 \
+  --speed-csv results/speed_observations.csv
+```
 
-## Limitations
+The dense-highway configuration contains a demonstration calibration for `data/traffic_dense.mp4`. Recalibrate it before using the same settings on another camera.
 
-- Detection and tracking quality depend on camera angle and resolution. Vehicles truncated by the frame edge are missed, as the bottom-row labelling showed. A directly overhead view is the hardest case measured here: every benchmarked model detected very little on the 768×432 overhead clip, whatever the settings.
-- Pretrained detector weights are used as they come; no detector was fine-tuned for a specific camera, and no mAP figure is claimed for that reason.
-- Speed estimates need a careful homography calibration for the specific camera and are estimates, not measurements.
-- Plate OCR depends on plate size in the image, angle and light. Uncertain reads are marked rather than presented as fact.
-- Tracking metrics such as MOTA and IDF1 are not reported because no labelled tracking ground truth was available in this environment.
-- The forecasting and signal-timing figures come from a generated series and a simulation, as stated above, not from field data.
+## Detector training and evaluation
+
+RoadVision currently ships with pretrained detector weights. A fine-tuned checkpoint can be used without changing the pipeline, and the repository includes the workflow needed to train and evaluate one properly.
+
+Copy the dataset template and point it at labelled train, validation, and test splits:
+
+```bash
+cp configs/vehicle_dataset.example.yaml configs/vehicle_dataset.yaml
+```
+
+Train:
+
+```bash
+python scripts/train_detector.py \
+  --data configs/vehicle_dataset.yaml \
+  --model yolov8s.pt \
+  --epochs 80 \
+  --imgsz 960 \
+  --export-onnx
+```
+
+Evaluate the selected checkpoint on the held-out test split:
+
+```bash
+python scripts/evaluate_detector.py \
+  --weights runs/detector/roadvision-vehicles/weights/best.pt \
+  --data configs/vehicle_dataset.yaml \
+  --split test \
+  --imgsz 960
+```
+
+The evaluation report contains precision, recall, mAP50, mAP50–95, and per-class results. Validation data should select the checkpoint; test data should be reserved for the final report.
+
+To use the checkpoint in RoadVision, set this in a camera configuration:
+
+```yaml
+detector_weights: runs/detector/roadvision-vehicles/weights/best.pt
+device: auto  # auto, cpu, cuda, or mps
+```
+
+Related labels from other vehicle datasets, such as `motor` and `van`, are normalised to RoadVision's reporting classes.
+
+Export a detector to ONNX:
+
+```bash
+python scripts/export_onnx.py --backend yolov8n --imgsz 640
+```
+
+Benchmark detector latency on the same frames:
+
+```bash
+python scripts/benchmark_runtime.py \
+  --video data/traffic_dense.mp4 \
+  --models yolov8n yolov8s models/yolov8n.onnx
+```
+
+## Measured results
+
+All figures below were produced by scripts in this repository. Full outputs are stored under `results/`.
+
+### Speed demonstration
+
+The GIF at the top comes from the first 210 frames of the bundled 1280×720 highway clip, processed with YOLOv8n at image size 640 and BoT-SORT on CPU.
+
+| Measure | Result |
+| --- | ---: |
+| Frames processed | 210 |
+| Tracked detections | 3,007 |
+| Vehicles counted across the line | 23 |
+| Tracks with a calibrated speed | 32 |
+| Speed observations | 1,347 |
+| Median track speed | 56.5 km/h |
+| Fastest track estimate | 105.4 km/h |
+| Tracks above the 80 km/h demo limit | 1 |
+| End-to-end processing rate | 7.15 FPS |
+
+These are estimates from the demonstration calibration, not measurements against radar or another ground-truth instrument. The per-observation data is in `results/speed_observations.csv`, and the complete run summary is in `results/speed_demo_summary.json`.
+
+### Detector runtime
+
+Measured on 40 repeated frames from the dense highway clip, image size 640, CPU only. This is detector inference only; tracking, annotation, and dashboard streaming add overhead.
+
+| Model | Mean latency | Throughput | Detections |
+| --- | ---: | ---: | ---: |
+| YOLOv8n PyTorch | 87.9 ms | 11.38 FPS | 872 |
+| YOLOv8s PyTorch | 177.6 ms | 5.63 FPS | 950 |
+| YOLOv8n ONNX Runtime | 262.5 ms | 3.81 FPS | 878 |
+
+ONNX was slower than PyTorch in this CPU environment. It remains useful for deployment targets where the runtime is better optimised, but the repository does not claim a speedup that was not measured here.
+
+### Detector comparison
+
+On 30 held-out frames from the dense highway footage at confidence 0.20, YOLOv8s at image size 1280 produced the highest YOLO detection rate: 28.53 detections per frame at 0.81 FPS on the benchmark CPU. YOLOv8n at the same image size produced 27.30 detections per frame at 2.33 FPS.
+
+Detections per frame is a detection-rate measure, not accuracy. There is no labelled ground truth for the bundled videos, so no detector mAP is claimed for the pretrained weights. The complete benchmark, including YOLO11 and RT-DETR, is in `results/detector_benchmark.json`.
+
+For low-resolution footage, the practical presets are:
+
+- **Accuracy first:** YOLOv8s, image size 1280, confidence 0.20.
+- **Faster:** YOLOv8n, image size 1280, confidence 0.20.
+- **Live dashboard:** YOLOv8n, image size 640, with the understanding that small and distant vehicles are easier to miss.
+
+### Other modules
+
+| Module | Measured result | Caveat |
+| --- | --- | --- |
+| Counting logic | 7/7 crossings correct by class and direction | Synthetic tracks with known crossings |
+| Parking occupancy | 9/9 labelled bays correct | Edge-truncated vehicles remain difficult |
+| Sign classifier | 0.806 top-1 accuracy | Full GTSRB held-out test split, 12,630 images |
+| Flow forecasting | LSTM MAE 8.50; persistence MAE 8.46 | Generated pattern series used for module validation |
+| Signal timing | Adaptive mean delay 25.4 s; fixed timing 258.3 s | Junction simulation only |
+| Plate OCR | Real reads demonstrated in the dashboard | No labelled plate benchmark is bundled |
+
+## API
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/health` | Service, detector, device, and live-monitor state |
+| `GET /api/overview` | Dashboard totals and congestion |
+| `GET /api/slots` | Parking-slot state |
+| `GET /api/counts` | Counts by class and direction |
+| `GET /api/speed` | Stored speed summary and observations |
+| `GET /api/plates` | Search plate reads |
+| `GET /api/events` | Recorded events |
+| `GET /api/forecast` | Flow forecast and baseline metrics |
+| `GET /api/intersection` | Signal, queues, recommendations, and violations |
+| `GET /api/signs` | Search recognised signs |
+| `POST /api/live/start` | Start the live monitor |
+| `POST /api/live/stop` | Stop the live monitor |
+| `GET /api/live/status` | Live counts, speeds, FPS, and latency |
+| `GET /api/live/stream` | Annotated MJPEG stream |
+| `POST /api/test/traffic-video` | Analyse an uploaded traffic clip |
+| `POST /api/test/parking-image` | Analyse a parking image |
+| `POST /api/test/plate-image` | Read a plate from an image |
+| `POST /api/test/sign-image` | Recognise a traffic sign |
+| `POST /api/test/signal-image` | Classify a traffic light |
+
+CSV exports are available for counts, speeds, plates, events, and signs under `/api/export/`.
+
+## Configuration
+
+Each camera is described in YAML. The important fields are:
+
+```yaml
+source: data/traffic_dense.mp4
+detector: yolov8s
+detector_weights: ""       # optional fine-tuned checkpoint
+device: auto
+confidence: 0.20
+imgsz: 1280
+tracker: botsort.yaml      # or bytetrack.yaml
+counting_line: [[0, 540], [1280, 540]]
+homography_image_points: [[80, 720], [1180, 720], [760, 330], [430, 330]]
+homography_world_points: [[0, 0], [14, 0], [14, 55], [0, 55]]
+speed_limit_kmh: 80
+```
+
+Parking-slot polygons, no-parking zones, signal crop, stop line, lane polygons, and database path live in the same file. A new camera should need new geometry, not new code.
 
 ## Project layout
 
-```
-parktraffic/     package: detection, pipeline, parking, counting, events,
-                 plates, signals, signs, forecasting, storage, app
-configs/         example.yaml (worked example), eval_traffic.yaml,
-                 eval_dense.yaml (dense-footage evaluation)
-scripts/         run_pipeline.py, evaluate.py, benchmark_detectors.py,
-                 run_pipeline_dense.py, train_signs.py, export_onnx.py,
-                 seed_demo.py
+```text
+parktraffic/     detection, tracking pipeline, speed, parking, counting,
+                 events, plates, signals, signs, forecasting, live monitor,
+                 storage, and FastAPI application
+configs/         camera configurations and detector-dataset template
+scripts/         pipeline, seeding, detector training/evaluation,
+                 runtime benchmarking, sign training, and ONNX export
 templates/       dashboard page
 static/          dashboard CSS and JavaScript
 tests/           pytest suite
-data/            sample traffic videos and parking image used in evaluation
-                 (traffic.mp4 overhead clip, traffic_dense.mp4 highway clip)
-results/         run outputs (JSON/CSV) behind every figure above
-models/          trained sign classifier weights, ONNX export
+data/            bundled sample videos and parking image
+models/          trained sign classifier and ONNX detector export
+results/         demo media, benchmark outputs, and evaluation summaries
 ```
 
-## Running it
+## Tests
 
 ```bash
-python -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
-
-# Detector weights are not stored in this repo: Ultralytics downloads
-# the weights for the configured backend automatically on first run.
-# The trained sign classifier (models/sign_cnn.pt) and the verified
-# ONNX export (models/yolov8n.onnx) are included.
-
-# pipeline on a video or camera
-python scripts/run_pipeline.py --config configs/example.yaml
-
-# dashboard
-uvicorn parktraffic.app:app --port 8000     # http://127.0.0.1:8000
-
-# seed the dashboard database with genuine module outputs for a demo:
-# dense-run traffic, parking occupancy on the sample image, sign reads
-# on held-out GTSRB images, OCR on public plate photos, signal states
-# on public traffic-light photos, queues and events from the same runs
-# (plate OCR needs an engine: pip install easyocr — without one the
-# plate step is skipped and says why; re-running resets the demo data)
-python scripts/seed_demo.py
-
-# evaluation and sign classifier training
-python scripts/evaluate.py
-python scripts/train_signs.py --epochs 6
-
-# ONNX export of a detector backend
-python scripts/export_onnx.py --backend yolov8n
-
-# tests
 python -m pytest tests -q
 ```
 
-Configuration is per camera: source, slot polygons, counting line, no-parking zones, homography points, signal crop, stop line and lane polygons all live in the YAML config, so a new camera does not need code changes.
+The current suite contains **54 passing tests**, covering geometry and speed estimation, calibration validation, counting, parking sessions, events, plate voting, forecasting, signal logic, sign classification, storage, live monitoring, API endpoints, and the upload workflows.
+
+## Limitations
+
+- The shipped detector is pretrained, not fine-tuned for a specific camera. The training and held-out evaluation workflow is included, but detector mAP should only be reported after running it on labelled data.
+- Speed accuracy depends on camera position, calibration points, frame rate, and box stability. The bundled calibration demonstrates the method; it is not a substitute for field validation.
+- A directly overhead camera view is difficult for the pretrained detectors. Larger image size helps small vehicles, but it cannot fully compensate for an unsuitable viewpoint.
+- Plate OCR depends on plate size, angle, lighting, and motion blur. Weak reads are marked uncertain rather than presented as fact.
+- Tracking quality has not yet been reported with MOTA, IDF1, or HOTA because no labelled tracking benchmark is bundled.
+- Forecasting and signal-timing figures come from a generated series and a simulation, as stated above.
+- CPU processing is suitable for testing and moderate frame rates. A busy multi-camera deployment should use a GPU or an optimised edge runtime and should be benchmarked on the target hardware.
+
+## Roadmap
+
+- Fine-tune the detector on a labelled traffic dataset and publish held-out per-class metrics.
+- Validate speed estimates against timed ground truth from a fixed camera.
+- Add tracking-quality evaluation with MOTA, IDF1, and ID-switch counts.
+- Add a dedicated plate detector before OCR and evaluate exact-match accuracy.
+- Support multiple simultaneous camera sessions with per-camera calibration and records.

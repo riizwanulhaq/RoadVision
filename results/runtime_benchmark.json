@@ -1,0 +1,40 @@
+{
+  "video": "data/traffic_dense.mp4",
+  "device_requested": "auto",
+  "device_resolved": "cpu",
+  "results": [
+    {
+      "weights": "yolov8n.pt",
+      "device": "cpu",
+      "imgsz": 640,
+      "frames_measured": 40,
+      "detections": 872,
+      "mean_latency_ms": 87.87,
+      "median_latency_ms": 90.65,
+      "p95_latency_ms": 110.25,
+      "throughput_fps": 11.38
+    },
+    {
+      "weights": "yolov8s.pt",
+      "device": "cpu",
+      "imgsz": 640,
+      "frames_measured": 40,
+      "detections": 950,
+      "mean_latency_ms": 177.61,
+      "median_latency_ms": 188.17,
+      "p95_latency_ms": 193.81,
+      "throughput_fps": 5.63
+    },
+    {
+      "weights": "models/yolov8n.onnx",
+      "device": "cpu",
+      "imgsz": 640,
+      "frames_measured": 40,
+      "detections": 878,
+      "mean_latency_ms": 262.47,
+      "median_latency_ms": 276.59,
+      "p95_latency_ms": 310.65,
+      "throughput_fps": 3.81
+    }
+  ]
+}

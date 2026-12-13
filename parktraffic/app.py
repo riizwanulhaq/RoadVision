@@ -10,12 +10,16 @@ import threading
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile, WebSocket
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi import (Body, FastAPI, File, Form, HTTPException, Query,
+                     UploadFile, WebSocket)
+from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from .annotate import draw_calibration, draw_detections
 from .config import Config
+from .detection import preferred_device
 from .events import EventDetector
+from .live import LiveMonitor
 from .storage import Store
 
 BASE = Path(__file__).resolve().parent.parent
@@ -123,18 +127,8 @@ def _jpeg_b64(img):
     return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
 
 
-def _draw_detections(img, dets):
-    import cv2
-    for det in dets:
-        x1, y1, x2, y2 = (int(v) for v in det["box"])
-        cv2.rectangle(img, (x1, y1), (x2, y2), (236, 122, 31), 2)
-        label = f"{det['class_name']} {det['confidence']:.2f}"
-        if det.get("track_id") is not None:
-            label = f"#{det['track_id']} {label}"
-        cv2.putText(img, label, (x1, max(14, y1 - 6)),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (236, 122, 31), 2)
-    return img
-
+def _draw_detections(img, dets, speed_limit_kmh=None):
+    return draw_detections(img, dets, speed_limit_kmh=speed_limit_kmh)
 
 def create_app(config_path=CONFIG_PATH, db_path=None) -> FastAPI:
     cfg = Config.load(config_path)
@@ -145,6 +139,7 @@ def create_app(config_path=CONFIG_PATH, db_path=None) -> FastAPI:
     results_dir.mkdir(exist_ok=True)
     app.mount("/results", StaticFiles(directory=str(results_dir)), name="results")
     app.state.cfg, app.state.store = cfg, store
+    app.state.live_monitor = LiveMonitor()
 
     def overview():
         totals = store.count_totals()
@@ -173,6 +168,65 @@ def create_app(config_path=CONFIG_PATH, db_path=None) -> FastAPI:
     @app.get("/api/overview")
     def api_overview():
         return overview()
+
+    @app.get("/api/health")
+    def api_health():
+        return {"status": "ok", "detector": cfg.detector,
+                "device": preferred_device(cfg.device),
+                "tracker": cfg.tracker,
+                "live_monitor_running": app.state.live_monitor.status()["running"]}
+
+    @app.get("/api/speed")
+    def api_speed(limit: int = Query(200, ge=1, le=2000)):
+        return {"summary": store.speed_summary(),
+                "observations": store.speed_observations(limit)}
+
+    @app.get("/api/export/speed.csv")
+    def export_speed():
+        return csv_response(
+            store.speed_observations(10000),
+            ["ts", "track_id", "class_name", "speed_kmh", "overspeed"])
+
+    @app.post("/api/live/start")
+    def live_start(payload: dict = Body(...)):
+        try:
+            return app.state.live_monitor.start(
+                source=payload.get("source", "sample-dense"),
+                tracker=payload.get("tracker", "botsort"),
+                imgsz=payload.get("imgsz", 640),
+                speed_limit_kmh=payload.get("speed_limit_kmh", 80),
+                calibration_points=payload.get("calibration_points"),
+                road_width_m=payload.get("road_width_m", 14),
+                road_length_m=payload.get("road_length_m", 55),
+                loop=payload.get("loop", True))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/live/stop")
+    def live_stop():
+        return app.state.live_monitor.stop()
+
+    @app.get("/api/live/status")
+    def live_status():
+        return app.state.live_monitor.status()
+
+    @app.get("/api/live/stream")
+    def live_stream():
+        def frames():
+            last = None
+            while True:
+                status = app.state.live_monitor.status()
+                jpeg = app.state.live_monitor.jpeg()
+                if jpeg is not None and jpeg is not last:
+                    last = jpeg
+                    yield (b"--frame\r\nContent-Type: image/jpeg\r\n"
+                           b"Content-Length: " + str(len(jpeg)).encode()
+                           + b"\r\n\r\n" + jpeg + b"\r\n")
+                elif not status["running"]:
+                    break
+                time.sleep(0.05)
+        return StreamingResponse(
+            frames(), media_type="multipart/x-mixed-replace; boundary=frame")
 
     @app.get("/api/slots")
     def api_slots():
@@ -349,10 +403,43 @@ def create_app(config_path=CONFIG_PATH, db_path=None) -> FastAPI:
                 "image": _jpeg_b64(_draw_detections(img.copy(), dets))}
 
     @app.post("/api/test/traffic-video")
-    def test_traffic_video(file: UploadFile = File(...)):
+    def test_traffic_video(
+            file: UploadFile = File(...),
+            calibration_points: str = Form(""),
+            road_width_m: float = Form(14.0),
+            road_length_m: float = Form(55.0),
+            speed_limit_kmh: float = Form(80.0),
+            tracker_name: str = Form("botsort"),
+            imgsz: int = Form(640)):
+        """Track an uploaded clip and estimate calibrated vehicle speeds.
+
+        ``calibration_points`` is JSON containing four normalised points in
+        near-left, near-right, far-right, far-left order.  When it is omitted,
+        the bundled dense-highway calibration is scaled to the upload and the
+        response says that clearly.
+        """
         import cv2
         from .counting import LineCounter
         from .geometry import bbox_center
+        from .live import TRACKERS
+        from .speed import TrackSpeedEstimator
+
+        if tracker_name not in TRACKERS:
+            raise HTTPException(400, "Tracker must be 'botsort' or 'bytetrack'.")
+        if imgsz not in (416, 640, 960, 1280):
+            raise HTTPException(400, "Image size must be 416, 640, 960, or 1280.")
+        if road_width_m <= 0 or road_length_m <= 0 or speed_limit_kmh <= 0:
+            raise HTTPException(400, "Road dimensions and speed limit must be positive.")
+
+        normalised_points = None
+        calibration_source = "bundled dense-highway scene"
+        if calibration_points.strip():
+            try:
+                normalised_points = json.loads(calibration_points)
+            except json.JSONDecodeError as exc:
+                raise HTTPException(400, "Calibration points must be valid JSON.") from exc
+            calibration_source = "points selected in the dashboard"
+
         data = file.file.read()
         if not data:
             raise HTTPException(400, "The uploaded file is empty.")
@@ -366,47 +453,98 @@ def create_app(config_path=CONFIG_PATH, db_path=None) -> FastAPI:
                                          "Please upload an MP4 clip.")
             dense = _dense_cfg()
             tracker = _tracker()
-            counter, line = None, None
+            counter = line = estimator = scaled_points = None
             frames = total_dets = 0
             last_frame, last_dets = None, []
+            latest_speeds = {}
+            source_fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+            started = time.perf_counter()
             while frames < MAX_VIDEO_FRAMES:
                 ok, frame = cap.read()
                 if not ok:
                     break
-                fh_, fw = frame.shape[:2]
+                frame_h, frame_w = frame.shape[:2]
                 if counter is None:
-                    sx, sy = fw / 1280.0, fh_ / 720.0
+                    sx, sy = frame_w / 1280.0, frame_h / 720.0
                     line = [[int(dense.counting_line[0][0] * sx),
                              int(dense.counting_line[0][1] * sy)],
                             [int(dense.counting_line[1][0] * sx),
                              int(dense.counting_line[1][1] * sy)]]
                     counter = LineCounter(line, dense.direction_names)
+                    if normalised_points is None:
+                        scaled_points = [[x * sx, y * sy] for x, y in
+                                         dense.homography_image_points]
+                    else:
+                        try:
+                            scaled_points = [[float(x) * frame_w,
+                                              float(y) * frame_h]
+                                             for x, y in normalised_points]
+                        except (TypeError, ValueError) as exc:
+                            raise HTTPException(
+                                400, "Calibration needs four [x, y] points.") from exc
+                    try:
+                        estimator = TrackSpeedEstimator.from_rectangle(
+                            scaled_points, road_width_m, road_length_m,
+                            speed_limit_kmh=speed_limit_kmh)
+                    except ValueError as exc:
+                        raise HTTPException(400, str(exc)) from exc
                 with _models_lock:
-                    dets = tracker.track(frame, dense.tracker, imgsz=640)
+                    dets = tracker.track(frame, TRACKERS[tracker_name], imgsz=imgsz)
+                timestamp = frames / source_fps
                 for det in dets:
-                    if det["track_id"] is not None:
-                        counter.update(det["track_id"], det["class_name"],
-                                       bbox_center(det["box"]))
+                    if det["track_id"] is None:
+                        continue
+                    counter.update(det["track_id"], det["class_name"],
+                                   bbox_center(det["box"]))
+                    reading = estimator.update(
+                        det["track_id"], det["class_name"], det["box"], timestamp)
+                    if reading is not None:
+                        latest_speeds[det["track_id"]] = reading
+                    latest = latest_speeds.get(det["track_id"])
+                    if latest is not None:
+                        det["speed_kmh"] = latest["speed_kmh"]
+                        det["overspeed"] = latest["overspeed"]
                 total_dets += len(dets)
                 last_frame, last_dets = frame, dets
                 frames += 1
             cap.release()
             if frames == 0 or last_frame is None:
                 raise HTTPException(400, "No frames could be read from that video.")
-            annotated = _draw_detections(last_frame.copy(), last_dets)
+            elapsed = max(time.perf_counter() - started, 1e-9)
+            annotated = last_frame.copy()
+            draw_calibration(annotated, scaled_points)
+            _draw_detections(annotated, last_dets,
+                             speed_limit_kmh=speed_limit_kmh)
             cv2.line(annotated, tuple(line[0]), tuple(line[1]), (37, 51, 220), 2)
             cv2.putText(annotated, "counting line", (line[0][0] + 6, line[0][1] - 8),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, (37, 51, 220), 2)
-            return {"frames_processed": frames,
-                    "frames_capped": frames >= MAX_VIDEO_FRAMES,
-                    "detections": total_dets,
-                    "counts": counter.totals(),
-                    "counts_detail": [{"class_name": c, "direction": d, "n": n}
-                                      for (c, d), n in sorted(counter.counts.items())],
-                    "note": f"Processed at imgsz 640 with the dense-scene counting "
-                            f"line scaled to this frame; at most {MAX_VIDEO_FRAMES} "
-                            "frames are processed per upload.",
-                    "image": _jpeg_b64(annotated)}
+            speed = estimator.summary()
+            return {
+                "frames_processed": frames,
+                "frames_capped": frames >= MAX_VIDEO_FRAMES,
+                "detections": total_dets,
+                "counts": counter.totals(),
+                "counts_detail": [{"class_name": c, "direction": d, "n": n}
+                                  for (c, d), n in sorted(counter.counts.items())],
+                "speed": speed,
+                "speed_observations": estimator.observations[-500:],
+                "processing_fps": round(frames / elapsed, 2),
+                "source_fps": round(float(source_fps), 2),
+                "tracker": tracker_name,
+                "imgsz": imgsz,
+                "calibration": {
+                    "source": calibration_source,
+                    "image_points": [[round(x), round(y)] for x, y in scaled_points],
+                    "road_width_m": road_width_m,
+                    "road_length_m": road_length_m,
+                },
+                "note": (
+                    f"Tracked with {tracker_name} at image size {imgsz}. "
+                    f"Speeds use the {calibration_source} calibration; "
+                    "recalibrate the four road points for a different camera "
+                    "before treating them as measurements."),
+                "image": _jpeg_b64(annotated),
+            }
         finally:
             try:
                 os.unlink(path)

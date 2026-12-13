@@ -1,0 +1,13 @@
+services:
+  roadvision:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - roadvision-data:/app/runtime
+    environment:
+      PYTHONUNBUFFERED: "1"
+    restart: unless-stopped
+
+volumes:
+  roadvision-data:

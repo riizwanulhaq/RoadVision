@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS queue_log(
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, approach TEXT, waiting INTEGER);
 CREATE TABLE IF NOT EXISTS flow_series(
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, vehicles INTEGER);
+CREATE TABLE IF NOT EXISTS speed_observations(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, track_id INTEGER,
+  class_name TEXT, speed_kmh REAL, overspeed INTEGER);
 """
 
 
@@ -77,6 +80,27 @@ class Store:
     def add_flow(self, ts, vehicles):
         self.conn.execute("INSERT INTO flow_series(ts,vehicles) VALUES(?,?)", (ts, vehicles))
         self.conn.commit()
+
+    def add_speed(self, ts, track_id, class_name, speed_kmh, overspeed):
+        self.conn.execute(
+            "INSERT INTO speed_observations(ts,track_id,class_name,speed_kmh,overspeed) "
+            "VALUES(?,?,?,?,?)",
+            (ts, track_id, class_name, speed_kmh, int(bool(overspeed))))
+        self.conn.commit()
+
+    def speed_observations(self, limit=1000):
+        rows = self.conn.execute(
+            "SELECT * FROM speed_observations ORDER BY ts DESC LIMIT ?",
+            (limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def speed_summary(self):
+        row = self.conn.execute(
+            "SELECT COUNT(*) AS observations, COUNT(DISTINCT track_id) AS tracks, "
+            "AVG(speed_kmh) AS mean_speed_kmh, MAX(speed_kmh) AS max_speed_kmh, "
+            "SUM(overspeed) AS overspeed_observations FROM speed_observations"
+        ).fetchone()
+        return dict(row) if row else {}
 
     # -- queries used by the dashboard -------------------------------------
     def search_plates(self, query=""):

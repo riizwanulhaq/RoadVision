@@ -1,0 +1,327 @@
+{
+  "frames": 210,
+  "detections": 3007,
+  "events": 1,
+  "counts": {
+    "bus:inbound": 1,
+    "car:inbound": 18,
+    "motorcycle:inbound": 2,
+    "truck:inbound": 2,
+    "total": 23
+  },
+  "source_fps": 29.97,
+  "processing_fps": 7.15,
+  "speed": {
+    "speed_limit_kmh": 80.0,
+    "measured_tracks": 32,
+    "observations": 1347,
+    "mean_speed_kmh": 53.0,
+    "median_track_speed_kmh": 56.5,
+    "max_speed_kmh": 105.4,
+    "overspeed_tracks": 1,
+    "tracks": [
+      {
+        "track_id": 123,
+        "class_name": "motorcycle",
+        "mean_speed_kmh": 103.9,
+        "median_speed_kmh": 103.7,
+        "max_speed_kmh": 105.4,
+        "samples": 5,
+        "overspeed": true
+      },
+      {
+        "track_id": 37,
+        "class_name": "truck",
+        "mean_speed_kmh": 77.2,
+        "median_speed_kmh": 77.3,
+        "max_speed_kmh": 78.1,
+        "samples": 3,
+        "overspeed": false
+      },
+      {
+        "track_id": 189,
+        "class_name": "car",
+        "mean_speed_kmh": 70.4,
+        "median_speed_kmh": 70.0,
+        "max_speed_kmh": 75.6,
+        "samples": 48,
+        "overspeed": false
+      },
+      {
+        "track_id": 82,
+        "class_name": "car",
+        "mean_speed_kmh": 56.5,
+        "median_speed_kmh": 53.9,
+        "max_speed_kmh": 74.1,
+        "samples": 90,
+        "overspeed": false
+      },
+      {
+        "track_id": 4,
+        "class_name": "car",
+        "mean_speed_kmh": 70.1,
+        "median_speed_kmh": 69.9,
+        "max_speed_kmh": 74.0,
+        "samples": 20,
+        "overspeed": false
+      },
+      {
+        "track_id": 305,
+        "class_name": "car",
+        "mean_speed_kmh": 70.1,
+        "median_speed_kmh": 69.3,
+        "max_speed_kmh": 73.9,
+        "samples": 10,
+        "overspeed": false
+      },
+      {
+        "track_id": 14,
+        "class_name": "truck",
+        "mean_speed_kmh": 67.0,
+        "median_speed_kmh": 66.6,
+        "max_speed_kmh": 72.7,
+        "samples": 27,
+        "overspeed": false
+      },
+      {
+        "track_id": 32,
+        "class_name": "car",
+        "mean_speed_kmh": 56.5,
+        "median_speed_kmh": 54.5,
+        "max_speed_kmh": 72.5,
+        "samples": 93,
+        "overspeed": false
+      },
+      {
+        "track_id": 56,
+        "class_name": "bus",
+        "mean_speed_kmh": 70.4,
+        "median_speed_kmh": 70.3,
+        "max_speed_kmh": 71.5,
+        "samples": 5,
+        "overspeed": false
+      },
+      {
+        "track_id": 10,
+        "class_name": "car",
+        "mean_speed_kmh": 59.7,
+        "median_speed_kmh": 60.9,
+        "max_speed_kmh": 69.3,
+        "samples": 58,
+        "overspeed": false
+      },
+      {
+        "track_id": 51,
+        "class_name": "car",
+        "mean_speed_kmh": 69.3,
+        "median_speed_kmh": 69.3,
+        "max_speed_kmh": 69.3,
+        "samples": 1,
+        "overspeed": false
+      },
+      {
+        "track_id": 3,
+        "class_name": "car",
+        "mean_speed_kmh": 67.4,
+        "median_speed_kmh": 67.6,
+        "max_speed_kmh": 69.1,
+        "samples": 36,
+        "overspeed": false
+      },
+      {
+        "track_id": 26,
+        "class_name": "car",
+        "mean_speed_kmh": 54.8,
+        "median_speed_kmh": 53.8,
+        "max_speed_kmh": 69.1,
+        "samples": 96,
+        "overspeed": false
+      },
+      {
+        "track_id": 85,
+        "class_name": "car",
+        "mean_speed_kmh": 53.8,
+        "median_speed_kmh": 51.2,
+        "max_speed_kmh": 69.1,
+        "samples": 96,
+        "overspeed": false
+      },
+      {
+        "track_id": 12,
+        "class_name": "car",
+        "mean_speed_kmh": 58.7,
+        "median_speed_kmh": 57.3,
+        "max_speed_kmh": 66.8,
+        "samples": 75,
+        "overspeed": false
+      },
+      {
+        "track_id": 9,
+        "class_name": "car",
+        "mean_speed_kmh": 56.1,
+        "median_speed_kmh": 56.2,
+        "max_speed_kmh": 66.6,
+        "samples": 95,
+        "overspeed": false
+      },
+      {
+        "track_id": 84,
+        "class_name": "car",
+        "mean_speed_kmh": 49.3,
+        "median_speed_kmh": 49.9,
+        "max_speed_kmh": 65.8,
+        "samples": 103,
+        "overspeed": false
+      },
+      {
+        "track_id": 13,
+        "class_name": "car",
+        "mean_speed_kmh": 58.6,
+        "median_speed_kmh": 57.5,
+        "max_speed_kmh": 64.9,
+        "samples": 81,
+        "overspeed": false
+      },
+      {
+        "track_id": 18,
+        "class_name": "car",
+        "mean_speed_kmh": 59.5,
+        "median_speed_kmh": 60.6,
+        "max_speed_kmh": 64.4,
+        "samples": 51,
+        "overspeed": false
+      },
+      {
+        "track_id": 230,
+        "class_name": "car",
+        "mean_speed_kmh": 55.1,
+        "median_speed_kmh": 55.0,
+        "max_speed_kmh": 64.2,
+        "samples": 73,
+        "overspeed": false
+      },
+      {
+        "track_id": 16,
+        "class_name": "truck",
+        "mean_speed_kmh": 61.4,
+        "median_speed_kmh": 60.8,
+        "max_speed_kmh": 63.7,
+        "samples": 16,
+        "overspeed": false
+      },
+      {
+        "track_id": 87,
+        "class_name": "bus",
+        "mean_speed_kmh": 46.9,
+        "median_speed_kmh": 48.4,
+        "max_speed_kmh": 63.2,
+        "samples": 7,
+        "overspeed": false
+      },
+      {
+        "track_id": 203,
+        "class_name": "car",
+        "mean_speed_kmh": 57.7,
+        "median_speed_kmh": 59.1,
+        "max_speed_kmh": 61.0,
+        "samples": 38,
+        "overspeed": false
+      },
+      {
+        "track_id": 246,
+        "class_name": "car",
+        "mean_speed_kmh": 51.8,
+        "median_speed_kmh": 51.4,
+        "max_speed_kmh": 60.3,
+        "samples": 48,
+        "overspeed": false
+      },
+      {
+        "track_id": 2,
+        "class_name": "car",
+        "mean_speed_kmh": 53.0,
+        "median_speed_kmh": 53.0,
+        "max_speed_kmh": 54.2,
+        "samples": 2,
+        "overspeed": false
+      },
+      {
+        "track_id": 288,
+        "class_name": "car",
+        "mean_speed_kmh": 43.4,
+        "median_speed_kmh": 42.3,
+        "max_speed_kmh": 52.5,
+        "samples": 9,
+        "overspeed": false
+      },
+      {
+        "track_id": 8,
+        "class_name": "car",
+        "mean_speed_kmh": 37.6,
+        "median_speed_kmh": 37.0,
+        "max_speed_kmh": 47.4,
+        "samples": 51,
+        "overspeed": false
+      },
+      {
+        "track_id": 15,
+        "class_name": "car",
+        "mean_speed_kmh": 31.1,
+        "median_speed_kmh": 31.1,
+        "max_speed_kmh": 36.0,
+        "samples": 20,
+        "overspeed": false
+      },
+      {
+        "track_id": 47,
+        "class_name": "truck",
+        "mean_speed_kmh": 12.8,
+        "median_speed_kmh": 12.8,
+        "max_speed_kmh": 12.8,
+        "samples": 1,
+        "overspeed": false
+      },
+      {
+        "track_id": 142,
+        "class_name": "bus",
+        "mean_speed_kmh": 10.4,
+        "median_speed_kmh": 10.4,
+        "max_speed_kmh": 10.5,
+        "samples": 3,
+        "overspeed": false
+      },
+      {
+        "track_id": 289,
+        "class_name": "car",
+        "mean_speed_kmh": 3.3,
+        "median_speed_kmh": 3.8,
+        "max_speed_kmh": 4.2,
+        "samples": 39,
+        "overspeed": false
+      },
+      {
+        "track_id": 17,
+        "class_name": "car",
+        "mean_speed_kmh": 2.9,
+        "median_speed_kmh": 3.1,
+        "max_speed_kmh": 3.6,
+        "samples": 47,
+        "overspeed": false
+      }
+    ]
+  },
+  "speed_csv": "results/speed_observations.csv",
+  "output_video": "/tmp/roadvision-speed-demo.mp4",
+  "demo_settings": {
+    "detector": "yolov8n",
+    "imgsz": 640,
+    "tracker": "botsort.yaml",
+    "calibration": "bundled dense-highway demonstration calibration",
+    "road_patch_m": [
+      14,
+      55
+    ],
+    "speed_limit_kmh": 80,
+    "note": "Speeds are estimates from the demonstration calibration, not ground-truth measurements."
+  }
+}

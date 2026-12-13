@@ -14,8 +14,7 @@ direction_names: {forward: inbound, reverse: outbound}
 # Two-way carriageway: a single expected direction does not apply, so
 # the zero vector disables the wrong-way check for this scene.
 expected_direction: [0, 0]
-homography_image_points: []
-homography_world_points: []
+homography_image_points: [[80, 720], [1180, 720], [760, 330], [430, 330]]
 plate_model: ""
 stopped_seconds: 20.0
 congestion_vehicle_threshold: 12
@@ -24,3 +23,13 @@ signal_roi: []
 stop_line: []
 lanes: {}
 sign_weights: ""
+# Demonstration road-plane calibration for data/traffic_dense.mp4.
+# Points are near-left, near-right, far-right, far-left.  The matching road
+# patch is 14 m across and 55 m along the carriageway.  Recalibrate these
+# points for any other camera before treating speeds as measurements.
+homography_world_points: [[0, 0], [14, 0], [14, 55], [0, 55]]
+speed_limit_kmh: 80.0
+speed_window_seconds: 1.2
+speed_min_observations: 4
+max_plausible_speed_kmh: 220.0
+device: auto

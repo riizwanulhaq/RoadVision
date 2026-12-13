@@ -1,0 +1,13 @@
+# Copy this file and point it at a labelled vehicle dataset.
+# Keep validation and test data separate: validation selects checkpoints,
+# test data is reserved for the final reported metrics.
+path: ../datasets/roadvision-vehicles
+train: images/train
+val: images/val
+test: images/test
+
+names:
+  0: car
+  1: motorcycle
+  2: bus
+  3: truck

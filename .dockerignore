@@ -1,0 +1,11 @@
+.git
+.github
+.pytest_cache
+__pycache__
+venv
+*.db
+*.pt
+!models/sign_cnn.pt
+data/gtsrb
+data/demo_cache
+runs

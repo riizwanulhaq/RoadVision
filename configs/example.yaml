@@ -40,3 +40,9 @@ signal_roi: []            # [x1, y1, x2, y2] crop of the traffic light
 stop_line: []             # [[x1, y1], [x2, y2]] stop line for red-light checks
 lanes: {}                 # approach name -> polygon, for queue measurement
 sign_weights: ""          # path to trained GTSRB classifier weights (optional)
+speed_limit_kmh: 60.0
+speed_window_seconds: 1.2
+speed_min_observations: 4
+max_plausible_speed_kmh: 220.0
+detector_weights: ""      # optional fine-tuned checkpoint path
+device: auto              # auto, cpu, cuda, or mps

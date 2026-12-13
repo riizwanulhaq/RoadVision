@@ -209,13 +209,24 @@ const TEST_RENDERERS = {
   traffic(r) {
     let html = resultImg(r);
     if (r.counts) {  // video result
+      const speed = r.speed || {};
       html += statGrid([["Frames processed", r.frames_processed],
-        ["Detections", r.detections], ["Vehicles counted", r.counts.total ?? 0]]);
+        ["Detections", r.detections], ["Vehicles counted", r.counts.total ?? 0],
+        ["Processing", `${r.processing_fps ?? "–"} FPS`],
+        ["Tracks with speed", speed.measured_tracks ?? 0],
+        ["Median track speed", speed.median_track_speed_kmh == null ? "–" : `${speed.median_track_speed_kmh} km/h`],
+        ["Fastest estimate", speed.max_speed_kmh == null ? "–" : `${speed.max_speed_kmh} km/h`],
+        ["Over limit", speed.overspeed_tracks ?? 0]]);
       if (r.counts_detail && r.counts_detail.length) {
-        html += `<table><thead><tr><th>Class</th><th>Direction</th><th>Counted</th></tr></thead><tbody>${
+        html += `<h3>Line crossings</h3><table><thead><tr><th>Class</th><th>Direction</th><th>Counted</th></tr></thead><tbody>${
           r.counts_detail.map((c) => `<tr><td>${esc(c.class_name)}</td><td>${esc(c.direction)}</td><td>${esc(c.n)}</td></tr>`).join("")
         }</tbody></table>`;
       } else html += `<p class="muted">No vehicle crossed the counting line in this clip.</p>`;
+      if (speed.tracks && speed.tracks.length) {
+        html += `<h3>Vehicle speeds</h3><table><thead><tr><th>Track</th><th>Class</th><th>Mean</th><th>Median</th><th>Maximum</th><th>Samples</th></tr></thead><tbody>${
+          speed.tracks.slice(0, 20).map((t) => `<tr><td>#${esc(t.track_id)}</td><td>${esc(t.class_name)}</td><td>${esc(t.mean_speed_kmh)} km/h</td><td>${esc(t.median_speed_kmh)} km/h</td><td class="${t.overspeed ? "speed-overspeed" : ""}">${esc(t.max_speed_kmh)} km/h</td><td>${esc(t.samples)}</td></tr>`).join("")
+        }</tbody></table>`;
+      }
       return html + (r.note ? `<p class="muted">${esc(r.note)}</p>` : "");
     }
     const byClass = Object.entries(r.by_class || {}).map(([k, v]) => [k, v]);
@@ -269,7 +280,11 @@ document.querySelectorAll("[data-test-panel]").forEach((panel) => {
     analyseBtn.disabled = !chosen;
     if (file) result.innerHTML = `<p class="muted">Ready: ${esc(label || file.name || "captured photo")} — press Analyse.</p>`;
   }
-  fileInput.addEventListener("change", () => setChosen(fileInput.files[0] || null));
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files[0] || null;
+    setChosen(file);
+    if (name === "traffic") loadCalibrationPreview(file);
+  });
 
   function stopCamera() {
     if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
@@ -307,6 +322,16 @@ document.querySelectorAll("[data-test-panel]").forEach((panel) => {
       ? panel.dataset.endpointVideo : panel.dataset.endpointImage;
     const fd = new FormData();
     fd.append("file", chosen, chosen.name || (isVideo ? "upload.mp4" : "upload.jpg"));
+    if (name === "traffic" && isVideo) {
+      if (calibrationPoints.length === 4) {
+        fd.append("calibration_points", JSON.stringify(calibrationPoints));
+      }
+      fd.append("road_width_m", $("#road-width").value);
+      fd.append("road_length_m", $("#road-length").value);
+      fd.append("speed_limit_kmh", $("#speed-limit").value);
+      fd.append("tracker_name", $("#traffic-tracker").value);
+      fd.append("imgsz", $("#traffic-imgsz").value);
+    }
     analyseBtn.disabled = true;
     status.hidden = false;
     result.innerHTML = "";
@@ -325,4 +350,195 @@ document.querySelectorAll("[data-test-panel]").forEach((panel) => {
       analyseBtn.disabled = !chosen;
     }
   });
+});
+
+/* ---------- visual road calibration ---------- */
+let calibrationPoints = [];
+let calibrationObjectUrl = null;
+const calibrationVideo = $("#calibration-video");
+const calibrationCanvas = $("#calibration-canvas");
+const calibrationStage = $("#calibration-stage");
+
+function calibrationDisplayRect() {
+  const stage = calibrationStage.getBoundingClientRect();
+  const intrinsicW = calibrationVideo.videoWidth || 16;
+  const intrinsicH = calibrationVideo.videoHeight || 9;
+  const scale = Math.min(stage.width / intrinsicW, stage.height / intrinsicH);
+  const width = intrinsicW * scale;
+  const height = intrinsicH * scale;
+  return { left: (stage.width - width) / 2, top: (stage.height - height) / 2,
+           width, height, stageWidth: stage.width, stageHeight: stage.height };
+}
+
+function drawCalibration() {
+  const rect = calibrationStage.getBoundingClientRect();
+  const ratio = window.devicePixelRatio || 1;
+  calibrationCanvas.width = Math.max(1, Math.round(rect.width * ratio));
+  calibrationCanvas.height = Math.max(1, Math.round(rect.height * ratio));
+  const ctx = calibrationCanvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, rect.width, rect.height);
+  if (!calibrationPoints.length) return;
+  const display = calibrationDisplayRect();
+  const points = calibrationPoints.map(([x, y]) => [
+    display.left + x * display.width,
+    display.top + y * display.height,
+  ]);
+  ctx.strokeStyle = "#38bdf8";
+  ctx.fillStyle = "rgba(56,189,248,.16)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  points.forEach(([x, y], index) => index ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  if (points.length === 4) {
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.stroke();
+  points.forEach(([x, y], index) => {
+    ctx.beginPath();
+    ctx.arc(x, y, 7, 0, Math.PI * 2);
+    ctx.fillStyle = "#1f7aec";
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 11px system-ui";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(index + 1), x, y);
+  });
+  $("#calibration-state").textContent = calibrationPoints.length === 4
+    ? "Custom calibration ready"
+    : `${calibrationPoints.length} of 4 points selected`;
+}
+
+function loadCalibrationPreview(file) {
+  calibrationPoints = [];
+  if (calibrationObjectUrl) URL.revokeObjectURL(calibrationObjectUrl);
+  calibrationObjectUrl = null;
+  if (!file || !(file.type || "").startsWith("video/")) {
+    calibrationVideo.removeAttribute("src");
+    calibrationVideo.load();
+    $("#calibration-empty").style.display = "grid";
+    $("#calibration-state").textContent = "Bundled calibration";
+    drawCalibration();
+    return;
+  }
+  calibrationObjectUrl = URL.createObjectURL(file);
+  calibrationVideo.src = calibrationObjectUrl;
+  calibrationVideo.currentTime = 0.1;
+  $("#calibration-empty").style.display = "none";
+  $("#calibration-state").textContent = "Bundled calibration";
+}
+
+calibrationVideo.addEventListener("loadedmetadata", drawCalibration);
+window.addEventListener("resize", drawCalibration);
+calibrationStage.addEventListener("click", (event) => {
+  if (!calibrationVideo.videoWidth) return;
+  if (calibrationPoints.length >= 4) calibrationPoints = [];
+  const stage = calibrationStage.getBoundingClientRect();
+  const display = calibrationDisplayRect();
+  const x = (event.clientX - stage.left - display.left) / display.width;
+  const y = (event.clientY - stage.top - display.top) / display.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  calibrationPoints.push([Number(x.toFixed(5)), Number(y.toFixed(5))]);
+  drawCalibration();
+});
+$("#calibration-clear").addEventListener("click", () => {
+  calibrationPoints = [];
+  $("#calibration-state").textContent = "Bundled calibration";
+  drawCalibration();
+});
+
+/* ---------- live monitor ---------- */
+let livePollTimer = null;
+
+function renderLiveStatus(status) {
+  $("#live-state").textContent = status.running ? "Running" : "Stopped";
+  $("#live-start").disabled = Boolean(status.running);
+  $("#live-stop").disabled = !status.running;
+  const speed = status.speed || {};
+  $("#live-stats").innerHTML = statGrid([
+    ["Vehicles in view", status.vehicles_in_view ?? 0],
+    ["Vehicles counted", status.counts?.total ?? 0],
+    ["Frames processed", status.frames_processed ?? 0],
+    ["Processing", `${status.processing_fps ?? 0} FPS`],
+    ["Frame latency", status.latency_ms == null ? "–" : `${status.latency_ms} ms`],
+    ["Median speed", speed.median_track_speed_kmh == null ? "–" : `${speed.median_track_speed_kmh} km/h`],
+    ["Fastest estimate", speed.max_speed_kmh == null ? "–" : `${speed.max_speed_kmh} km/h`],
+    ["Over limit", speed.overspeed_tracks ?? 0],
+  ]);
+  if (speed.tracks && speed.tracks.length) {
+    $("#live-speed-table").innerHTML =
+      `<h3>Current vehicle speeds</h3><table><thead><tr><th>Track</th><th>Class</th><th>Mean</th><th>Maximum</th></tr></thead><tbody>${
+        speed.tracks.slice(0, 12).map((t) => `<tr><td>#${esc(t.track_id)}</td><td>${esc(t.class_name)}</td><td>${esc(t.mean_speed_kmh)} km/h</td><td class="${t.overspeed ? "speed-overspeed" : ""}">${esc(t.max_speed_kmh)} km/h</td></tr>`).join("")
+      }</tbody></table>`;
+  } else {
+    $("#live-speed-table").innerHTML = status.error
+      ? `<div class="test-error">${esc(status.error)}</div>` : "";
+  }
+}
+
+async function pollLiveStatus() {
+  try {
+    const status = await getJSON("/api/live/status");
+    renderLiveStatus(status);
+    if (!status.running && livePollTimer) {
+      clearInterval(livePollTimer);
+      livePollTimer = null;
+    }
+  } catch (e) { /* dashboard polling remains available */ }
+}
+
+$("#live-source").addEventListener("change", () => {
+  const custom = ["camera", "stream"].includes($("#live-source").value);
+  $("#live-source-value-wrap").hidden = !custom;
+  $("#live-source-value").placeholder = $("#live-source").value === "camera"
+    ? "0" : "rtsp://camera/stream";
+});
+
+$("#live-start").addEventListener("click", async () => {
+  const selected = $("#live-source").value;
+  const source = ["camera", "stream"].includes(selected)
+    ? $("#live-source-value").value.trim() : selected;
+  const payload = {
+    source,
+    tracker: $("#live-tracker").value,
+    imgsz: 640,
+    speed_limit_kmh: Number($("#live-speed-limit").value || 80),
+    road_width_m: Number($("#road-width").value || 14),
+    road_length_m: Number($("#road-length").value || 55),
+    calibration_points: calibrationPoints.length === 4
+      ? calibrationPoints
+      : [[80 / 1280, 1], [1180 / 1280, 1], [760 / 1280, 330 / 720], [430 / 1280, 330 / 720]],
+    loop: true,
+  };
+  $("#live-state").textContent = "Starting…";
+  try {
+    const response = await fetch("/api/live/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || "Could not start the monitor.");
+    const stream = $("#live-stream");
+    stream.src = `/api/live/stream?t=${Date.now()}`;
+    stream.hidden = false;
+    $("#live-empty").style.display = "none";
+    renderLiveStatus(data);
+    if (livePollTimer) clearInterval(livePollTimer);
+    livePollTimer = setInterval(pollLiveStatus, 1000);
+    setTimeout(pollLiveStatus, 700);
+  } catch (e) {
+    $("#live-state").textContent = "Stopped";
+    $("#live-speed-table").innerHTML = `<div class="test-error">${esc(e.message)}</div>`;
+  }
+});
+
+$("#live-stop").addEventListener("click", async () => {
+  const response = await fetch("/api/live/stop", { method: "POST" });
+  const data = await response.json().catch(() => ({}));
+  $("#live-stream").removeAttribute("src");
+  $("#live-stream").hidden = true;
+  $("#live-empty").style.display = "grid";
+  renderLiveStatus(data);
 });
