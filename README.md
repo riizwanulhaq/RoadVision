@@ -2,9 +2,9 @@
 
 RoadVision turns a traffic or parking camera into records for day-to-day monitoring: which slots are free, how many vehicles passed, how fast they were moving, which plates were read, and where something needs attention. It also covers the intersection around the camera — signal state, queues, red-light violations, and traffic-sign recognition.
 
-![RoadVision tracking vehicles at an intersection](results/speed_demo.gif)
+![RoadVision intersection, plate, signal, sign and parking monitoring](results/speed_demo.gif)
 
-*Intersection monitoring with vehicle tracking, crosswalk activity, and speed labels.*
+*Intersection monitoring with vehicle tracking, plate recognition, signal and sign recognition, and parking occupancy.*
 
 ## Highlights
 
