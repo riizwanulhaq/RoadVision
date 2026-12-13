@@ -2,7 +2,7 @@
 
 RoadVision turns a traffic or parking camera into records that are actually useful: which slots are free, how many vehicles passed, how fast they were moving, which plates were read, and where something needs attention. It also covers the intersection around the camera — signal state, queues, red-light violations, and traffic-sign recognition.
 
-The project is built around one idea: every number shown in the dashboard should be traceable to a real model run, a calibration, or a stored observation. Where a module has not been measured against ground truth, the README says so instead of dressing the result up.
+The project is built around one idea: every number shown in the dashboard should be traceable to a real model run, a calibration, or a stored observation.
 
 ![RoadVision tracking vehicles and estimating calibrated speeds](results/speed_demo.gif)
 
