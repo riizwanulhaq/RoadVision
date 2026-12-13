@@ -13,12 +13,12 @@ RoadVision turns a traffic or parking camera into records for day-to-day monitor
 - **Visual calibration** in the dashboard: choose a video, click the four corners of a known road rectangle, and enter its real width and length.
 - **Parking monitoring** with slot polygons, occupancy, entry/exit sessions, duration, and overstay handling.
 - **Traffic counting** by vehicle class and direction using BoT-SORT or ByteTrack.
-- **Number-plate OCR** with perspective correction, multi-frame voting, confidence, and an explicit uncertain state for weak reads.
+- **Number-plate OCR** with perspective correction, multi-frame voting, and confidence scores.
 - **Event detection** for congestion, wrong-way movement, stopped vehicles in restricted areas, overspeed, and red-light violations.
 - **Intersection tools** for signal-state recognition, queue measurement, and green-time recommendations for operator review.
 - **Traffic-sign recognition** across the 43 GTSRB classes, with top-three predictions and a searchable inventory.
-- **Flow forecasting** with an LSTM reported against a persistence baseline.
-- **Detector experimentation** across YOLOv8, YOLO11, and RT-DETR, plus training, held-out evaluation, ONNX export, and runtime benchmarking scripts.
+- **Flow forecasting** with an LSTM and persistence comparison.
+- **Detector support** for YOLOv8, YOLO11, and RT-DETR, with training, evaluation, ONNX export, and runtime benchmarking.
 - **Upload and camera testing** for parking, traffic, plates, signals, and signs directly from the dashboard.
 
 ## How it works
@@ -68,8 +68,6 @@ uvicorn parktraffic.app:app --host 127.0.0.1 --port 8000
 
 Open <http://127.0.0.1:8000>.
 
-Detector weights are downloaded by Ultralytics on first use. The trained sign classifier and a YOLOv8n ONNX export are included in `models/`.
-
 To load the dashboard with the included sample outputs:
 
 ```bash
@@ -86,8 +84,6 @@ The dashboard is then available at <http://127.0.0.1:8000>, with a health check 
 
 ## Using the dashboard
 
-The sidebar contains Overview, Parking, Traffic, Plates, Events, Forecast, Intersection, and Signs. It collapses to an icon rail on desktop and becomes an off-canvas drawer on a phone.
-
 ### Live monitor
 
 In the Traffic view, choose one of the bundled clips, a server camera index, or an RTSP/HTTP stream. Select BoT-SORT or ByteTrack, set the speed limit, and start the monitor. The annotated stream shows track IDs, classes, and speed labels; the panels below it report vehicles in view, line crossings, processing FPS, latency, median speed, fastest estimate, and overspeed tracks.
@@ -101,9 +97,9 @@ Upload an MP4 in the Traffic view. Before analysing it, you can click four road 
 3. far-right
 4. far-left
 
-Enter the road patch width and length, the speed limit, tracker, and image size. The result includes the annotated final frame, counts by class and direction, a per-vehicle speed table, processing FPS, and the calibration that was used. If you do not select points, the highway calibration is scaled to the uploaded video.
+Enter the road patch width and length, the speed limit, tracker, and image size to get the annotated frame, vehicle counts, speed table, and processing FPS.
 
-Parking, plate, signal, and sign views also accept uploads or a browser-camera capture. Plate, sign, and signal test results are added to their dashboard lists.
+Parking, plate, signal, and sign views also accept uploads and browser-camera captures.
 
 ## Command-line pipeline
 
@@ -155,16 +151,12 @@ python scripts/evaluate_detector.py \
   --imgsz 960
 ```
 
-The evaluation report contains precision, recall, mAP50, mAP50–95, and per-class results. Validation data should select the checkpoint; test data should be reserved for the final report.
-
 To use the checkpoint in RoadVision, set this in a camera configuration:
 
 ```yaml
 detector_weights: runs/detector/roadvision-vehicles/weights/best.pt
 device: auto  # auto, cpu, cuda, or mps
 ```
-
-Related labels from other vehicle datasets, such as `motor` and `van`, are normalised to RoadVision's reporting classes.
 
 Export a detector to ONNX:
 
@@ -214,9 +206,7 @@ PyTorch gave the best CPU throughput in this run. ONNX export is available for d
 
 On 30 held-out frames from the dense highway footage at confidence 0.20, YOLOv8s at image size 1280 produced the highest YOLO detection rate: 28.53 detections per frame at 0.81 FPS on the benchmark CPU. YOLOv8n at the same image size produced 27.30 detections per frame at 2.33 FPS.
 
-The full comparison also includes YOLO11 and RT-DETR in `results/detector_benchmark.json`.
-
-For low-resolution footage, the practical presets are:
+Recommended settings for low-resolution footage:
 
 - **Accuracy first:** YOLOv8s, image size 1280, confidence 0.20.
 - **Faster:** YOLOv8n, image size 1280, confidence 0.20.
@@ -257,8 +247,6 @@ For low-resolution footage, the practical presets are:
 | `POST /api/test/sign-image` | Recognise a traffic sign |
 | `POST /api/test/signal-image` | Classify a traffic light |
 
-CSV exports are available for counts, speeds, plates, events, and signs under `/api/export/`.
-
 ## Configuration
 
 Each camera is described in YAML. The important fields are:
@@ -277,7 +265,7 @@ homography_world_points: [[0, 0], [14, 0], [14, 55], [0, 55]]
 speed_limit_kmh: 80
 ```
 
-Parking-slot polygons, no-parking zones, signal crop, stop line, lane polygons, and database path live in the same file. A new camera should need new geometry, not new code.
+Parking-slot polygons, no-parking zones, signal crop, stop line, lane polygons, and database path are configured in the same file.
 
 ## Project layout
 
@@ -302,7 +290,7 @@ results/         demo media, benchmark outputs, and evaluation summaries
 python -m pytest tests -q
 ```
 
-The current suite contains **54 passing tests**, covering geometry and speed estimation, calibration validation, counting, parking sessions, events, plate voting, forecasting, signal logic, sign classification, storage, live monitoring, API endpoints, and the upload workflows.
+**54 tests** cover speed estimation, counting, parking sessions, events, plate voting, forecasting, signals, signs, storage, live monitoring, and the API.
 
 ## Deployment notes
 
