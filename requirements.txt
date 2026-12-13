@@ -3,6 +3,7 @@ opencv-python>=4.10
 numpy>=1.26
 torch>=2.2
 fastapi>=0.115
+python-multipart>=0.0.9  # required by FastAPI file-upload and form endpoints
 uvicorn[standard]>=0.30
 pyyaml>=6.0
 paddleocr>=2.8 ; sys_platform == "linux"  # optional: plate OCR engine
