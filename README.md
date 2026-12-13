@@ -2,9 +2,9 @@
 
 RoadVision turns a traffic or parking camera into records for day-to-day monitoring: which slots are free, how many vehicles passed, how fast they were moving, which plates were read, and where something needs attention. It also covers the intersection around the camera — signal state, queues, red-light violations, and traffic-sign recognition.
 
-![RoadVision tracking vehicles and estimating calibrated speeds](results/speed_demo.gif)
+![RoadVision tracking vehicles at an intersection](results/speed_demo.gif)
 
-*Highway run with YOLOv8n, BoT-SORT tracking, and calibrated speed labels. The outlined road area is used for speed estimation.*
+*Intersection monitoring with vehicle tracking, crosswalk activity, and speed labels.*
 
 ## Highlights
 
@@ -176,7 +176,7 @@ python scripts/benchmark_runtime.py \
 
 ### Highway speed run
 
-The animation at the top uses the first 210 frames of the 1280×720 highway clip, processed with YOLOv8n at image size 640 and BoT-SORT on CPU.
+The speed run uses the first 210 frames of the 1280×720 highway clip, processed with YOLOv8n at image size 640 and BoT-SORT on CPU.
 
 | Measure | Result |
 | --- | ---: |
